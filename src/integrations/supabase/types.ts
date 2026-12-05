@@ -25,6 +25,7 @@ export type Database = {
           host_name: string
           host_result: Json | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -55,6 +56,7 @@ export type Database = {
           player_name: string
           wins: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           fighter_id: string
