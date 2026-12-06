@@ -1,4 +1,7 @@
 # Kortal Mombat upgrade
+- [ ] Replace thin fatality effects with textured cinematic destruction, blood spray and screen splashes; verify execution and aftermath.
+- [ ] Replace synthesized music with licensed royalty-free scene soundtracks and smooth transitions.
+- [ ] Prevent repeated crouched uppercuts and endless air launches; improve combo input timing and hit feedback with tests.
 - [x] Give existing fighters five new full-pose designs and distribute skin variants across seventeen models; balance tests passed and all five phone fights plus a desktop variant verified without runtime errors.
 - [x] Add four arenas (Sunken Catacomb, Obsidian Shore, Golden Dojo, Nebula Rift) with original paintings and animated scenery; all ten paintings load and animate, 16 tests pass.
 - [x] Animate fire, snowfall, ice reflections, storms, leafy stems and original banner artwork across all six arenas; verified frame-to-frame motion and a phone fight with no scroll or runtime errors, and all 15 combat tests pass.
