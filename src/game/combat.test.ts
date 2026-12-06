@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {roundWinner,ROSTER,EXPANDED_FIGHTERS,ORIGINAL_FIGHTERS,combosFor,finishersFor} from './data';
+import {roundWinner,ROSTER,EXPANDED_FIGHTERS,ORIGINAL_FIGHTERS,FIGHTERS,combosFor,finishersFor} from './data';
 import {ALL_POSES,WALK_POSES,posesFor,motionPose,spriteUrl} from './sprites';
 import {ARENAS} from './data';
 import {arenaArt} from './scenery';
@@ -9,6 +9,25 @@ describe('round resolution',()=>{
  it('awards knockouts correctly',()=>{expect(roundWinner(0,20)).toBe('p2');expect(roundWinner(20,0)).toBe('p1');});
 });
 describe('roster expansion',()=>{
+ it('spreads existing variants across seventeen designs without repeating model and finish pairs',()=>{
+  expect(new Set(EXPANDED_FIGHTERS.map(f=>f.skinId)).size).toBe(17);
+  expect(new Set(EXPANDED_FIGHTERS.map(f=>`${f.skinId}:${f.skinStyle}`)).size).toBe(50);
+  for(const id of ['valkyr','revenant','sakura','onyx','solaris']){
+   const f=ROSTER.find(f=>f.id===id);
+   expect(f?.skinId).toBe(id);
+   for(const pose of [...ALL_POSES,...WALK_POSES])expect(spriteUrl(id,pose)).not.toBe('');
+  }
+ });
+ it('preserves existing fighter balance and special kits when changing artwork',()=>{
+  EXPANDED_FIGHTERS.forEach((f,i)=>{
+   const base=FIGHTERS[i%FIGHTERS.length];
+   if(!base)throw new Error('Missing original combat kit');
+   expect(f.hp).toBe(100+(i%5)*5);
+   expect(f.speed).toBe(4.5+(i%7)*.22);
+   expect(f.power).toBe(.92+(i%6)*.04);
+   expect(f.specials.map(s=>s.type)).toEqual(base.specials.map(s=>s.type));
+  });
+ });
  it('keeps four additional skin-matched walk frames available for all 62 fighters',()=>{expect(WALK_POSES).toHaveLength(4);for(const f of ROSTER)for(const pose of WALK_POSES)expect(spriteUrl(f.skinId??f.id,pose),`${f.id} ${pose}`).not.toBe('');});
  it('cycles the walk poses without changing combat state',()=>{expect([0,6,12,18,24].map(t=>motionPose('walk',t,0,'frostek'))).toEqual(['walk1','walk2','walk3','walk4','walk1']);});
  it('gives Vesper separate anticipation and recovery assets',()=>{expect(posesFor('vesper')).toHaveLength(20);expect(motionPose('strike',0,16,'vesper')).toBe('punchwind');expect(motionPose('strike',0,4,'vesper')).toBe('punchrecover');for(const pose of ['punchwind','punchrecover','kickwind','kickrecover'] as const)expect(spriteUrl('vesper',pose)).not.toBe('');});

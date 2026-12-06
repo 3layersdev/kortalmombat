@@ -4,7 +4,7 @@ export type SpecialType = "projectile" | "freeze" | "dash" | "uppercut" | "telep
 export interface Special { name: string; input: string[]; type: SpecialType; dmg: number; color: string; desc: string }
 export interface FighterDef {
   id: string; name: string; title: string; color: string; accent: string;
-  skinId?: string; hue?: number;
+  skinId?: string; hue?: number; skinStyle?: number;
   hp: number; speed: number; power: number; jump: number; scale?: number; boss?: boolean;
   specials: Special[];
 }
@@ -83,10 +83,32 @@ export const MODES: {id: GameMode; name: string; detail: string; tag: string}[] 
  {id:"duel",name:"LOBBY",detail:"Live duel with a friend.",tag:"FRIENDS"},
 ];
 const names = ["ASHEN","CINDER","VEX","ONYX","NYX","SOLARIS","TEMPEST","ZENITH","REVENANT","KIRA","RAVEN","TALON","RIFT","EMBER","SABLE","ORION","VALKYR","HAVOC","STORM","BLAZE","SHIVER","VOLT","ECHO","DREAD","JADE","RAZE","AKIRA","NOVA","VULCAN","SPECTRE","KOBRA","RUSH","IVORY","AZURA","KAZAN","MORROW","STRIX","FANG","WARDEN","VIGIL","NOX","FURY","SAKURA","KRYO","HOLLOW","TITAN","RUNE","ZEAL","VENOM","INFERNA"];
+// Visual identities only: existing fighter IDs, balance and move kits stay unchanged.
+const variantDesigns: [model: string, finish: number, title: string][] = [
+ ['calder',1,'Ember-Forged Duelist'],['frostek',8,'Frostbite Pyromancer'],['raidon',5,'Arc-Lightning Striker'],
+ ['onyx',0,'Obsidian Colossus'],['vesper',6,'Veil of Midnight'],['solaris',0,'Golden Sun Champion'],
+ ['valkyr',4,'Gale-Blade Marauder'],['solaris',4,'Glacier Peak Monk'],['revenant',0,'Spectral Wraith'],
+ ['sakura',12,'Scarlet Steel Ronin'],['vesper',10,'Duskfeather Stalker'],['jaxon',8,'Ironclaw Vanguard'],
+ ['scorpan',6,'Void-Flame Nomad'],['calder',7,'Hearthfire Disciple'],['revenant',10,'Nightcloak Executioner'],
+ ['oryx',5,'Starlight Huntsman'],['valkyr',0,'Winged Iron Valkyrie'],['onyx',7,'Shatterstone Ravager'],
+ ['khaos',4,'Tempest Sovereign'],['scorpan',1,'Wildfire Enforcer'],['nymira',5,'Rime-Edge Assassin'],
+ ['jaxon',4,'High-Voltage Brawler'],['mirella',4,'Mirror-Blade Phantom'],['aegis',10,'Ironclad Terror'],
+ ['sakura',3,'Emerald Lotus Guard'],['kanta',1,'Siegebreaker Brute'],['solaris',5,'Thunder-Fist Prodigy'],
+ ['khaos',12,'Starfire Warlord'],['aegis',8,'Forge-Hammer Titan'],['revenant',3,'Hollow-Chain Shade'],
+ ['mirella',3,'Venom-Fang Shinobi'],['oryx',2,'Avalanche Striker'],['oryx',11,'Pale Bone Marksman'],
+ ['nymira',1,'Sapphire Tide Warden'],['kanta',7,'Magma-Core Crusher'],['valkyr',10,'Bell-Toll Reaver'],
+ ['vesper',2,'Owl-Wing Hunter'],['frostek',3,'Permafrost Prowler'],['aegis',4,'Bastion Gatekeeper'],
+ ['raidon',11,'Watchtower Sentinel'],['mirella',6,'Eclipse Knife-Master'],['onyx',3,'Anvil-Born Berserker'],
+ ['sakura',0,'Crimson Blossom Kunoichi'],['frostek',5,'Absolute-Zero Knight'],['raidon',9,'Silent Storm Ascetic'],
+ ['kanta',10,'Worldbreaker Juggernaut'],['nymira',6,'Elder-Sigil Duelist'],['jaxon',12,'Oathbound Crusader'],
+ ['scorpan',3,'Blight-Cauldron Fiend'],['khaos',7,'Brimstone Empress'],
+];
 export const EXPANDED_FIGHTERS: FighterDef[] = names.map((name,i) => {
  const base = FIGHTERS[i % FIGHTERS.length];
- if (!base) throw new Error("Missing base fighter");
- return {...base,id:name.toLowerCase(),name,skinId:base.id,hue:(Math.floor(i/6)+1)*31,title:["Flamebound Sentinel","Glacial Executioner","Stormborn Warrior","Stoneblood Titan","Shadowblade Adept","Steel Vanguard"][i%6] ?? "Warrior",hp:100+(i%5)*5,speed:4.5+(i%7)*.22,power:.92+(i%6)*.04,specials:base.specials.map((sp,j)=>({...sp,name:`${name[0]}${name.slice(1).toLowerCase()} ${j===0?"Surge":"Reversal"}`,dmg:9+(i+j)%5}))};
+ const design = variantDesigns[i];
+ if (!base || !design) throw new Error("Missing fighter design");
+ const [skinId,skinStyle,title]=design;
+ return {...base,id:name.toLowerCase(),name,skinId,skinStyle,title,hp:100+(i%5)*5,speed:4.5+(i%7)*.22,power:.92+(i%6)*.04,specials:base.specials.map((sp,j)=>({...sp,name:`${name[0]}${name.slice(1).toLowerCase()} ${j===0?"Surge":"Reversal"}`,dmg:9+(i+j)%5}))};
 });
 export const ORIGINAL_FIGHTERS: FighterDef[] = [
  {id:'vesper',name:'VESPER',title:'Ravenblade Assassin',color:'#51ccb9',accent:'#931735',hp:92,speed:6.1,power:.92,jump:19,specials:[{name:'Raven Step',input:['d','b','K'],type:'teleport',dmg:10,color:'#51ccb9',desc:'Crosses behind a guard to punish recovery'},{name:'Talon Rush',input:['b','f','P'],type:'dash',dmg:11,color:'#51ccb9',desc:'Fast gap closer into blade range'}]},

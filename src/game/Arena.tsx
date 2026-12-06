@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { combosFor, roundWinner, finishersFor, inputLabel, type ArenaDef, type FighterDef, type Special } from "./data";
 import { sfx } from "./sfx";
-import { spriteImg, posesFor, motionPose, type Pose } from "./sprites";
+import { spriteImg, posesFor, motionPose, skinFilter, type Pose } from "./sprites";
 import { Button } from "@/components/ui/button";
 import { FINISH_TIMING, victimVisual, executionPose } from './finishers';
 import { drawFinisherEffects } from './finisher-effects';
@@ -261,7 +261,8 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       if(victim && phaseT>=180 && !victim.buried && victim.opacity===1){ctx.translate(0,-12);ctx.rotate(-Math.PI/2);ctx.translate(-h*.5,h*.25);rot=0;}
       ctx.translate(ox, oy); ctx.rotate(rot); ctx.scale(sx, sy);
       const filters: string[] = [];
-      if(f.d.hue)filters.push(`hue-rotate(${f.d.hue}deg)`);
+      const finish = skinFilter(f.d);
+      if(finish)filters.push(finish);
       if (a === "hit" && f.t > 13) filters.push("brightness(2.6)");
       else if (a === "hit") filters.push("sepia(.6) saturate(2.5) hue-rotate(-30deg)");
       if (f.frozen > 0) filters.push("saturate(.3) brightness(1.3) hue-rotate(160deg)");
