@@ -1,24 +1,42 @@
 let ctx: AudioContext | null = null;
 let muted = false;
-let musicInterval: ReturnType<typeof setInterval> | undefined;
-export function sceneMusic(scene: 'menu' | 'fight' | 'victory') {
-  if (musicInterval) clearInterval(musicInterval);
-  let beat = 0;
-  const step = () => {
-    if (muted) return;
-    const notes = scene === 'victory' ? [130.81,164.81,196,261.63] : scene === 'fight' ? [65.41,65.41,77.78,58.27,65.41,87.31,77.78,58.27] : [65.41,77.78,98,87.31];
-    const note = notes[beat % notes.length] ?? 65.41;
-    tone(note,note,.5,'triangle',.09);
-    if (beat % 4 === 0) tone(note*4,note*4,1.7,'sine',.035);
-    if(scene === 'fight') {tone(120,35,.13,'sine',.15);if(beat%2)noise(.07,4000,.06,'highpass');}
-    beat++;
-  };
-  step();musicInterval=setInterval(step,scene==='fight'?230:scene==='victory'?360:570);
-  return () => { if(musicInterval) clearInterval(musicInterval); };
+import darkTheme from '@/assets/music/dark-theme.mp3.asset.json';
+import finalBattle from '@/assets/music/the-final-battle.mp3.asset.json';
+import battleTheme from '@/assets/music/battle-theme-a.mp3.asset.json';
+import fantasyTheme from '@/assets/music/fantasy-orchestral-theme.mp3.asset.json';
+import victoryTheme from '@/assets/music/forgotten-victory.mp3.asset.json';
+
+// Public-domain (CC0) orchestral recordings; sources listed in src/assets/music/CREDITS.md.
+export type MusicScene = 'menu' | 'select' | 'fight' | 'boss' | 'finish' | 'victory' | 'defeat';
+export const SCENE_TRACKS: Record<MusicScene, { url: string; volume: number }> = {
+  menu: { url: fantasyTheme.url, volume: .5 },
+  select: { url: darkTheme.url, volume: .5 },
+  fight: { url: battleTheme.url, volume: .42 },
+  boss: { url: finalBattle.url, volume: .46 },
+  finish: { url: darkTheme.url, volume: .62 },
+  victory: { url: victoryTheme.url, volume: .5 },
+  defeat: { url: darkTheme.url, volume: .38 },
+};
+let current: { scene: MusicScene; audio: HTMLAudioElement } | null = null;
+const fade = (a: HTMLAudioElement, to: number, ms: number, done?: () => void) => {
+  const from = a.volume, start = performance.now();
+  const step = (now: number) => { const k = Math.min(1, (now - start) / ms); a.volume = from + (to - from) * k; if (k < 1) requestAnimationFrame(step); else done?.(); };
+  requestAnimationFrame(step);
+};
+export function sceneMusic(scene: MusicScene) {
+  if (typeof window === 'undefined') return () => {};
+  if (current?.scene === scene) return () => {};
+  const old = current?.audio; if (old) fade(old, 0, 700, () => old.pause());
+  const track = SCENE_TRACKS[scene];
+  const audio = new Audio(track.url); audio.loop = true; audio.volume = 0; audio.preload = 'auto';
+  current = { scene, audio };
+  if (!muted) void audio.play().then(() => fade(audio, track.volume, 900)).catch(() => {});
+  return () => {};
 }
+const musicMute = (m: boolean) => { const a = current?.audio; if (!a || !current) return; if (m) a.pause(); else { a.volume = SCENE_TRACKS[current.scene].volume; void a.play().catch(() => {}); } };
 
 export const setMuted = (m: boolean) => {
-  muted = m;
+  muted = m; musicMute(m);
   if (m && typeof window !== "undefined") window.speechSynthesis?.cancel();
 };
 

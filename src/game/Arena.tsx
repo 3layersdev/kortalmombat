@@ -4,7 +4,8 @@ import { sfx } from "./sfx";
 import { spriteImg, posesFor, motionPose, skinFilter, type Pose } from "./sprites";
 import { Button } from "@/components/ui/button";
 import { FINISH_TIMING, victimVisual, executionPose } from './finishers';
-import { drawFinisherEffects } from './finisher-effects';
+import { drawFinisherEffects, drawBodyDestruction, drawScreenBlood, warmFinisherEffects } from './finisher-effects';
+import { canUppercut, uppercutVelocity, launchVelocity, canCancelAttack } from './fight-physics';
 import { arenaArt, arenaImage, animateScenery } from './scenery';
 import type { NetLink, NetMsg, Snap, SnapF } from './netplay';
 import { NET_STALL_MS, NET_TIMEOUT_MS, netVerdict } from './online';
@@ -28,10 +29,10 @@ export interface MatchStats { rounds: string; damage: number; hits: number; best
 export interface ArenaProps {
   p1: FighterDef; p2: FighterDef; arena: ArenaDef; difficulty: number; stage: string;
   roundSeconds?: number; training?: boolean; initialHealth?: number; challenge?: string;
-  onEnd: (won: boolean, stats: MatchStats) => void; onQuit: () => void; net?: NetLink | undefined;
+  onEnd: (won: boolean, stats: MatchStats) => void; onQuit: () => void; onFinisher?: () => void; net?: NetLink | undefined;
 }
 
-export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, onQuit, roundSeconds = 99, training = false, initialHealth = 100, challenge = "", net }: ArenaProps) {
+export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, onQuit, roundSeconds = 99, training = false, initialHealth = 100, challenge = "", net, onFinisher }: ArenaProps) {
   const guest = net?.role === "guest";
   const me = guest ? p2Def : p1Def;
   const cv = useRef<HTMLCanvasElement>(null);
@@ -45,6 +46,8 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
   const [netLost,setNetLost] = useState(0);
   const endRef = useRef(onEnd);
   endRef.current = onEnd;
+  const finRef = useRef(onFinisher);
+  finRef.current = onFinisher;
 
   useEffect(() => {
     const canvas = cv.current; if (!canvas) return;
@@ -54,6 +57,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
     const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const matchStats = {damage:0,hits:0,bestCombo:0,time:0};
     for (const d of [p1Def, p2Def]) for (const ps of posesFor(d.skinId??d.id)) spriteImg(d.skinId ?? d.id, ps);
+    void warmFinisherEffects();
     let frame = 0;
     let p1 = mk(p1Def, 260, 1), p2 = mk(p2Def, 700, -1);
     let projs: Proj[] = [];
@@ -100,7 +104,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       winner.x = winner === p1 ? 340 : 620; winner.px = winner.x;
       const loser = other(winner); loser.x = winner === p1 ? 620 : 340; loser.px = loser.x;
       winner.face = winner.x < loser.x ? 1 : -1; loser.face = -winner.face;
-      banner = ''; bannerSub = ''; sfx.special(selected.effect);
+      banner = ''; bannerSub = ''; sfx.special(selected.effect); finRef.current?.();
     };
 
     const applyHit = (a: F, d: F, base: number, kb: number, o: { launch?: boolean; freeze?: boolean; heavy?: boolean; kick?: boolean } = {}) => {
@@ -113,7 +117,8 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
         return;
       }
       d.hp = Math.max(0, d.hp - dmg); d.face = -a.face; a.vx += a.face * 1.5; d.act = "hit"; d.t = o.heavy ? 22 : 15; d.vx = a.face * kb; d.spec = null;
-      if (o.launch) d.vy = -12;
+      if (o.launch) d.vy = launchVelocity(d.y >= GROUND, false, d.vy);
+      else if (d.y < GROUND) d.vy = Math.max(d.vy, 2); // air hits knock down instead of juggling upward
       if (o.freeze) { d.frozen = 75; sfx.freeze(); }
       if(a===p1){matchStats.damage += dmg; matchStats.hits++;}
       a.combo = frame - a.lastHit < 50 ? a.combo + 1 : 1; a.lastHit = frame;
@@ -121,21 +126,22 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       if (a.combo >= 2) float(a.x, a.y - 240, `${a.combo} HIT COMBO`, "#ffd36a", 30);
       float(d.x + (R() - 0.5) * 30, d.y - 180, `-${Math.round(dmg)}`, "#ff5a3a", 26);
       if (o.kick ?? o.heavy) sfx.kick(); else sfx.punch();
-      shake = o.heavy ? 9 : 5; hitstop = o.heavy ? 5 : 3;
-      burst(hx, hy, "#ffb04a", 16, 7); burst(hx, hy, "#c81a1a", 10, 4);
+      shake = o.heavy ? 9 : 5; hitstop = Math.min(9, (o.heavy ? 6 : 3) + Math.floor(a.combo / 2));
+      burst(hx, hy, "#ffd08a", 8, 7); burst(hx, hy, "#9a0610", o.heavy ? 22 : 12, o.heavy ? 6 : 4); burst(hx, hy, "#5a0006", 8, 3);
     };
 
     const attack = (f: F, kind: "punch" | "kick", level = kind === "punch" ? "HP" : "HK") => { f.level = level; f.act = kind; f.t = kind === "punch" ? 16 : 22; f.hit = false; sfx.whoosh(); };
 
     const doSpecial = (f: F, sp: Special) => {
       const o = other(f), s = f.d.scale ?? 1;
+      if (sp.type === "uppercut" && !canUppercut(f.y >= GROUND, f.spCd, f.act === "special")) return;
       f.act = "special"; f.spec = sp; f.hit = false; f.spCd = 70; f.t = 24;
       float(f.x, f.y - 250 * s, sp.name.toUpperCase(), sp.color, 30); sfx.special(sp.type);
       if (sp.type === "projectile" || sp.type === "freeze") {
         projs.push({ x: f.x + f.face * 55, y: f.y - 118 * s, vx: f.face * 11, owner: f, dmg: sp.dmg, color: sp.color, freeze: sp.type === "freeze", life: 110, wave: false });
         burst(f.x + f.face * 55, f.y - 118 * s, sp.color, 10, 3);
       } else if (sp.type === "dash") { f.vx = f.face * 16; f.t = 20; }
-      else if (sp.type === "uppercut") { f.vy = -16; f.vx = f.face * 3; f.t = 28; }
+      else if (sp.type === "uppercut") { f.vy = uppercutVelocity(sp.name); f.vx = f.face * 2; f.t = 32; f.spCd = 42; }
       else if (sp.type === "teleport") {
         burst(f.x, f.y - 90, sp.color, 24, 5);
         f.x = Math.max(50, Math.min(W - 50, o.x - o.face * 95)); f.px=f.x; f.face = f.x < o.x ? 1 : -1;
@@ -156,8 +162,8 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       if(matching && f.spCd===0){
         doSpecial(f,{name:matching.name,input:matching.input,type:matching.type,dmg:matching.damage,color:matching.color,desc:"Combo finisher"});f.buf=[];return;
       }
-      if(busy(f) && f.t>6)return;
-      if(crouching && btn==="HP") {doSpecial(f,{name:"RISING UPPERCUT",input:[],type:"uppercut",dmg:10,color:f.d.color,desc:"Launcher"});return;}
+      if(busy(f) && !canCancelAttack(f.act,f.t,f.hit))return;
+      if(crouching && btn==="HP") {if(canUppercut(f.y>=GROUND,f.spCd,f.act==="special"))doSpecial(f,{name:"RISING UPPERCUT",input:[],type:"uppercut",dmg:10,color:f.d.color,desc:"Launcher"});return;}
       for(const sp of f.d.specials){const seq=sp.input.map(k=>k==="P"?"HP":k==="K"?"HK":k);if(matches(f,seq)&&f.spCd===0){doSpecial(f,sp);f.buf=[];return;}}
       attack(f,btn.endsWith("P")?"punch":"kick",btn);
     };
@@ -505,7 +511,11 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       if(phase==='ready'||phase==='finish'){ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(0,0,W,H);}
       if (bolt > 0) { ctx.fillStyle = `rgba(220,230,255,${bolt / 16})`; ctx.fillRect(0, 0, W, H); bolt--; }
       for (const f of [p1, p2].sort((a) => (a.act === "ko" ? -1 : 1))) drawF(f,alpha,now);
-      if(phase==='finish' && cinematic && winner)drawFinisherEffects(ctx,cinematic.effect,phaseT+alpha,other(winner).x,winner.x,GROUND,cinematic.color,cinematic.index);
+      if(phase==='finish' && cinematic && winner){
+        const loser=other(winner);
+        drawFinisherEffects(ctx,cinematic.effect,phaseT+alpha,loser.x,winner.x,GROUND,cinematic.color,cinematic.index);
+        drawBodyDestruction(ctx,spriteImg(loser.d.skinId??loser.d.id,'hit'),cinematic.effect,phaseT+alpha,loser.x,GROUND,215*(loser.d.scale??1),loser.face,skinFilter(loser.d));
+      }
       for (const p of projs) {
         const r = p.wave ? 22 : 18;
         const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, r * 2);
@@ -531,6 +541,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       }
       ctx.globalAlpha = 1;
       ctx.restore();
+      if(phase==='finish' && cinematic)drawScreenBlood(ctx,cinematic.effect,phaseT+alpha,W,H,cinematic.index);
       if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash / 14})`; ctx.fillRect(0, 0, W, H); flash--; }
       if (banner) bigText(banner, phase==='ready'?155:250, banner.length > 10 ? 76 : 110, banner === "K.O." ? "#ff3a2a" : "#ffd36a");
       if (bannerSub) bigText(bannerSub, 320, 52, "#ffffff");

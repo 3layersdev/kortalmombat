@@ -6,6 +6,7 @@ import {Arena,type MatchStats} from '@/game/Arena';
 import {ARENAS,BOSS,ROSTER,MODES,combosFor,finishersFor,inputLabel,type FighterDef,type GameMode,type ArenaDef} from '@/game/data';
 import {fighterSprite,skinClass,warmFighter} from '@/game/sprites';
 import {arenaImage,warmScenery} from '@/game/scenery';
+import {warmFinisherEffects} from '@/game/finisher-effects';
 import {sfx,setMuted,sceneMusic} from '@/game/sfx';
 import {Globe,Users} from 'lucide-react';
 import {cleanName,ONLINE_STAGES} from '@/game/online';
@@ -28,7 +29,7 @@ export function FightGame(){
  const updDaily=(p:DailyProgress)=>{setDaily(p);saveProgress(p);};
  useEffect(()=>{warmScenery(ARENAS);if(first)void warmFighter(first);},[]);
  useEffect(()=>{if(battle&&player){void warmFighter(player);void warmFighter(battle.enemy);void arenaImage(battle.arena).decode().catch(()=>{});}},[battle,player]);
- useEffect(()=>{if(screen==='intro')return;return sceneMusic(screen==='fight'?'fight':screen==='result'&&won?'victory':'menu');},[screen,won]);
+ useEffect(()=>{if(screen==='intro')return;sceneMusic(screen==='fight'?(battle?.enemy.boss||battle?.stage==='FINAL BOSS'?'boss':'fight'):screen==='result'?(won?'victory':'defeat'):screen==='select'||screen==='moves'||screen==='vs'||screen==='lobby'?'select':'menu');},[screen,won,battle]);
  const mute=()=>setM(m=>{setMuted(!m);return !m;});
  const enter=()=>{sfx.unlock();sfx.gong();setScreen('menu');};
  useEffect(()=>{const h=(e:KeyboardEvent)=>{if(screen==='intro' && (e.key==='Enter'||e.key===' '))enter();if(e.key.toLowerCase()==='m')mute();};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h);},[screen]);
@@ -82,7 +83,7 @@ export function FightGame(){
    {netErr&&<p className="lobby-error" role="alert">{netErr}</p>}</section>}
   {(screen==='select'||screen==='moves')&&<FighterSelect mode={mode} archive={screen==='moves'} onBack={()=>setScreen('menu')} onPick={start}/>}
   {screen==='vs'&&battle&&player&&<Versus player={player} battle={battle} step={step} total={battles.length} onDone={()=>setScreen('fight')}/>}
-  {screen==='fight'&&battle&&player&&<Arena key={battle.stage} net={battle.net} p1={battle.net?.role==='guest'?battle.enemy:player} p2={battle.net?.role==='guest'?player:battle.enemy} arena={battle.arena} difficulty={battle.difficulty} stage={battle.stage} challenge={battle.challenge} training={mode==='training'} initialHealth={mode==='survival'?carry:100} roundSeconds={mode==='timeattack'||battle.challenge==='30 SECOND BLITZ'?30:battle.challenge==='60 SECOND ROUNDS'?60:99} onEnd={ended} onQuit={()=>setScreen('menu')}/>}
+  {screen==='fight'&&battle&&player&&<Arena onFinisher={()=>sceneMusic('finish')} key={battle.stage} net={battle.net} p1={battle.net?.role==='guest'?battle.enemy:player} p2={battle.net?.role==='guest'?player:battle.enemy} arena={battle.arena} difficulty={battle.difficulty} stage={battle.stage} challenge={battle.challenge} training={mode==='training'} initialHealth={mode==='survival'?carry:100} roundSeconds={mode==='timeattack'||battle.challenge==='30 SECOND BLITZ'?30:battle.challenge==='60 SECOND ROUNDS'?60:99} onEnd={ended} onQuit={()=>setScreen('menu')}/>}
   {screen==='result'&&player&&battle&&<section className="result-screen"><p className="eyebrow">{won?'A VICTORY FOR THE AGES':'THE BATTLE IS NOT OVER'}</p><div className="victory-fighter"><Portrait fighter={won?player:battle.enemy} pose="victory"/></div><h1>{stats.rounds.startsWith('DRAW')?'DRAW':won?'VICTORY':'DEFEATED'}</h1><h2>{won?player.name:battle.enemy.name} WINS</h2><p className="result-rounds">{stats.rounds} <span>FINAL SCORE</span></p><div className="result-stats"><Stat value={stats.damage} label="DAMAGE DEALT"/><Stat value={stats.hits} label="HITS LANDED"/><Stat value={stats.bestCombo} label="BEST COMBO"/><Stat value={`${stats.time}s`} label="FIGHT TIME"/></div>{mode==='competition'&&<p className="league-score">{points} POINTS · {points>=8000?'CHAMPION':points>=4000?'GOLD':points>=2000?'SILVER':'BRONZE'}</p>}{won&&battles.length>1&&step+1===battles.length&&<p className="eyebrow">{mode==='tournament'?'THE EMPEROR HAS FALLEN · TOURNAMENT CHAMPION':'CAMPAIGN COMPLETE'}</p>}<div className="result-actions"><Button variant="game" onClick={next}>{mode==='online'?won&&cup<ONLINE_STAGES?'NEXT LIVE OPPONENT':'NEW CUP':mode==='duel'?'BACK TO LOBBY':won&&step+1<battles.length?'NEXT CHALLENGER':'REMATCH'}<ArrowRight/></Button><Button variant="outline" onClick={()=>setScreen('menu')}>MAIN MENU</Button></div></section>}
  </main>;
 }
@@ -98,7 +99,7 @@ function FighterSelect({mode,archive,onBack,onPick}:{mode:GameMode;archive:boole
 }
 function Versus({player,battle,step,total,onDone}:{player:FighterDef;battle:Battle;step:number;total:number;onDone:()=>void}){
  const [ready,setReady]=useState(false);
- useEffect(()=>{let active=true;sfx.gong();void Promise.all([warmFighter(player),warmFighter(battle.enemy),arenaImage(battle.arena).decode().catch(()=>{})]).then(()=>{if(active)setReady(true);});return()=>{active=false;};},[player,battle]);
+ useEffect(()=>{let active=true;sfx.gong();void Promise.all([warmFighter(player),warmFighter(battle.enemy),warmFinisherEffects(),arenaImage(battle.arena).decode().catch(()=>{})]).then(()=>{if(active)setReady(true);});return()=>{active=false;};},[player,battle]);
  useEffect(()=>{if(!ready)return;const id=setTimeout(onDone,650);return()=>clearTimeout(id);},[ready,onDone]);
  return <section className="versus-screen"><p className="eyebrow">{battle.stage} · {battle.arena.name}</p>{total>1&&<div className="stage-progress">{Array.from({length:total},(_,i)=><i key={i} data-active={i<=step}/>)}</div>}<div className="versus-line"><div><Portrait fighter={player}/><h2>{player.name}</h2><span>{player.title}</span></div><strong>VS</strong><div><Portrait fighter={battle.enemy}/><h2>{battle.enemy.name}</h2><span>{battle.enemy.title}</span></div></div><Button variant="game" disabled={!ready} onClick={onDone}>ENTER THE ARENA <Swords/></Button></section>;
 }

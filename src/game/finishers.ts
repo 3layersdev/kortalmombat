@@ -85,7 +85,8 @@ export function victimVisual(effect: FinishEffect, tick: number) {
     rotation: tick < 60 ? Math.sin(tick * .12) * .065 : buried ? attack * .15 : attack * -.4 + aftermath * -1.1,
     offsetX: tick < 60 ? Math.sin(tick * .12) * 6 : Math.sin(tick * .8) * 7 * (1 - aftermath),
     offsetY: buried ? attack * 235 : effect === 'tide' ? -Math.sin(attack * Math.PI) * 80 : effect === 'thunder' || effect === 'hunt' ? -Math.sin(attack * Math.PI) * 55 : 0,
-    opacity: dissolved || effect === 'ice' ? 1 - aftermath : 1,
+    // Dismembered victims are replaced by flying body pieces at impact.
+    opacity: buried ? 1 : tick >= 180 ? 0 : dissolved || effect === 'ice' ? 1 - aftermath : 1,
     buried,
     frozen: effect === 'ice' && tick >= 60,
     pose: (tick < 60 ? 'idle' : 'hit') as Pose,
