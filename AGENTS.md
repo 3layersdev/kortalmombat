@@ -23,3 +23,6 @@
 - Keep arena painting selection, decoded image caching and environmental animation in src/game/scenery.ts; warm selected fighter poses before entering combat to avoid missing first-frame artwork.
 - Movement keyframes use skin-preserving articulated deformation of the original walk sprite; optional bespoke attack frames are registered per skin, never substituted for other fighters' artwork.
 - Live online play (ONLINE CUP matchmaking, private rooms) uses realtime broadcast channels in src/game/netplay.ts; the host runs the 60 Hz simulation and streams snapshots, the guest sends inputs, so both screens show one authoritative fight.
+- Fatality gore (effects, body pieces, screen blood) lives in src/game/finisher-effects.ts with deterministic randomness so host and guest draw the same scene.
+- Scene music uses only public-domain tracks recorded in src/assets/music/CREDITS.md; sound effects stay synthesized.
+- Uppercut, launch and cancel rules live in src/game/fight-physics.ts as frame-based pure functions with tests.
