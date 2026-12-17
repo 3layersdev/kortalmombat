@@ -5,16 +5,18 @@ import { spriteImg, posesFor, motionPose, skinFilter, type Pose } from "./sprite
 import { Button } from "@/components/ui/button";
 import { FINISH_TIMING, victimVisual, executionPose } from './finishers';
 import { drawFinisherEffects, drawBodyDestruction, drawScreenBlood, warmFinisherEffects } from './finisher-effects';
-import { canUppercut, uppercutVelocity, launchVelocity, canCancelAttack } from './fight-physics';
+import { canUppercut, uppercutVelocity, launchVelocity, canCancelAttack, COMBAT_TIMING, bufferedAttackReady, chainDamage, hitReaction, chainContinues, endsChain } from './fight-physics';
 import { arenaArt, arenaImage, animateScenery } from './scenery';
 import type { NetLink, NetMsg, Snap, SnapF } from './netplay';
 import { NET_STALL_MS, NET_TIMEOUT_MS, netVerdict } from './online';
 
 const W = 960, H = 540, GROUND = 470, GRAV = 0.9;
 type Act = "idle" | "walk" | "punch" | "kick" | "block" | "hit" | "ko" | "special" | "win" | "crouch" | "dizzy";
+type AttackButton = "LP" | "HP" | "LK" | "HK";
 interface F {
   d: FighterDef; x: number; y: number; px: number; py: number; pose: Pose; priorPose: Pose; poseAt: number; vx: number; vy: number; hp: number; face: number; act: Act; t: number;
   level: string; land: number; hit: boolean; frozen: number; spCd: number; buf: { k: string; f: number }[]; spec: Special | null; combo: number; lastHit: number;
+  connected: boolean; launched: boolean; escape: number; pending: { btn: AttackButton; crouching: boolean; frame: number } | null;
 }
 interface Proj { x: number; y: number; vx: number; owner: F; dmg: number; color: string; freeze: boolean; life: number; wave: boolean }
 interface Part { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number }
@@ -22,6 +24,7 @@ interface Txt { x: number; y: number; text: string; life: number; color: string;
 
 const mk = (d: FighterDef, x: number, face: number): F => ({
   d, x, y: GROUND, px: x, py: GROUND, pose: "idle", priorPose: "idle", poseAt: 0, vx: 0, vy: 0, hp: d.hp, face, act: "idle", t: 0, level: "HP", land: 0, hit: false, frozen: 0, spCd: 0, buf: [], spec: null, combo: 0, lastHit: -999,
+  connected: false, launched: false, escape: 0, pending: null,
 });
 const R = Math.random;
 
@@ -108,20 +111,25 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
     };
 
     const applyHit = (a: F, d: F, base: number, kb: number, o: { launch?: boolean; freeze?: boolean; heavy?: boolean; kick?: boolean } = {}) => {
-      if (d.act === "ko" || phase !== "fight") return;
-      let dmg = Math.min(18, base * Math.max(.35,1-a.combo*.08)) * a.d.power * (a === p2 && !net ? 0.7 + difficulty * 0.4 : 1);
+      if (d.act === "ko" || d.escape > 0 || phase !== "fight") return;
+      const continuing = chainContinues(d.act, d.frozen);
+      const previousHits = continuing ? a.combo : 0;
+      if (!continuing) d.launched = false;
+      let dmg = chainDamage(base, a.d.power * (a === p2 && !net ? 0.7 + difficulty * 0.4 : 1), previousHits);
       const hx = d.x - a.face * 15, hy = d.y - 110 * (d.d.scale ?? 1);
       if (d.act === "block") {
         hitstop = 2; dmg *= 0.15; d.hp = Math.max(0, d.hp - dmg); d.vx = a.face * 5;
         sfx.block(); burst(hx, hy, "#9ad8ff", 8, 4); float(d.x, d.y - 200, "BLOCK", "#9ad8ff", 22);
         return;
       }
-      d.hp = Math.max(0, d.hp - dmg); d.face = -a.face; a.vx += a.face * 1.5; d.act = "hit"; d.t = o.heavy ? 22 : 15; d.vx = a.face * kb; d.spec = null;
-      if (o.launch) d.vy = launchVelocity(d.y >= GROUND, false, d.vy);
+      a.connected = true;
+      d.hp = Math.max(0, d.hp - dmg); d.face = -a.face; a.vx += a.face * 1.5; d.act = "hit"; d.t = hitReaction(!!o.heavy, previousHits); d.vx = a.face * kb; d.spec = null;
+      if (o.launch) { d.vy = launchVelocity(d.y >= GROUND, d.launched, d.vy); d.launched = true; }
       else if (d.y < GROUND) d.vy = Math.max(d.vy, 2); // air hits knock down instead of juggling upward
-      if (o.freeze) { d.frozen = 75; sfx.freeze(); }
+      if (o.freeze) { d.frozen = Math.max(12, 45 - previousHits * 10); sfx.freeze(); }
       if(a===p1){matchStats.damage += dmg; matchStats.hits++;}
-      a.combo = frame - a.lastHit < 50 ? a.combo + 1 : 1; a.lastHit = frame;
+      a.combo = previousHits + 1; a.lastHit = frame;
+      if (endsChain(a.combo)) { d.escape = COMBAT_TIMING.escapeFrames; d.frozen = 0; d.t = 18; d.vx = a.face * 18; d.vy = Math.max(0, d.vy); }
       if(a===p1)matchStats.bestCombo=Math.max(matchStats.bestCombo,a.combo);
       if (a.combo >= 2) float(a.x, a.y - 240, `${a.combo} HIT COMBO`, "#ffd36a", 30);
       float(d.x + (R() - 0.5) * 30, d.y - 180, `-${Math.round(dmg)}`, "#ff5a3a", 26);
@@ -130,23 +138,25 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       burst(hx, hy, "#ffd08a", 8, 7); burst(hx, hy, "#9a0610", o.heavy ? 22 : 12, o.heavy ? 6 : 4); burst(hx, hy, "#5a0006", 8, 3);
     };
 
-    const attack = (f: F, kind: "punch" | "kick", level = kind === "punch" ? "HP" : "HK") => { f.level = level; f.act = kind; f.t = kind === "punch" ? 16 : 22; f.hit = false; sfx.whoosh(); };
+    const attack = (f: F, kind: "punch" | "kick", level = kind === "punch" ? "HP" : "HK") => { f.level = level; f.act = kind; f.t = kind === "punch" ? 16 : 22; f.hit = false; f.connected = false; sfx.whoosh(); };
 
     const doSpecial = (f: F, sp: Special) => {
       const o = other(f), s = f.d.scale ?? 1;
-      if (sp.type === "uppercut" && !canUppercut(f.y >= GROUND, f.spCd, f.act === "special")) return;
-      f.act = "special"; f.spec = sp; f.hit = false; f.spCd = 70; f.t = 24;
+      if (f.frozen > 0 || (busy(f) && !canCancelAttack(f.act, f.t, f.connected))) return false;
+      if (sp.type === "uppercut" && !canUppercut(f.y >= GROUND, f.spCd, f.act === "special")) return false;
+      f.act = "special"; f.spec = sp; f.hit = false; f.connected = false; f.spCd = sp.name === 'RISING UPPERCUT' ? COMBAT_TIMING.uppercutCooldown : 70; f.t = 24;
       float(f.x, f.y - 250 * s, sp.name.toUpperCase(), sp.color, 30); sfx.special(sp.type);
       if (sp.type === "projectile" || sp.type === "freeze") {
         projs.push({ x: f.x + f.face * 55, y: f.y - 118 * s, vx: f.face * 11, owner: f, dmg: sp.dmg, color: sp.color, freeze: sp.type === "freeze", life: 110, wave: false });
         burst(f.x + f.face * 55, f.y - 118 * s, sp.color, 10, 3);
       } else if (sp.type === "dash") { f.vx = f.face * 16; f.t = 20; }
-      else if (sp.type === "uppercut") { f.vy = uppercutVelocity(sp.name); f.vx = f.face * 2; f.t = 32; f.spCd = 42; }
+      else if (sp.type === "uppercut") { f.vy = uppercutVelocity(sp.name); f.vx = f.face * 2; f.t = COMBAT_TIMING.uppercutRecovery; }
       else if (sp.type === "teleport") {
         burst(f.x, f.y - 90, sp.color, 24, 5);
         f.x = Math.max(50, Math.min(W - 50, o.x - o.face * 95)); f.px=f.x; f.face = f.x < o.x ? 1 : -1;
         burst(f.x, f.y - 90, sp.color, 24, 5); f.t = 20;
       } else if (sp.type === "slam") { f.vy = -11; f.t = 34; }
+      return true;
     };
 
     const matches = (f: F, seq: string[]) => {
@@ -155,17 +165,21 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       return tail.every((e, i) => e.k === seq[i]) && frame - (tail[0]?.f ?? frame) < 90;
     };
     const push = (f: F, k: string) => { f.buf.push({ k, f: frame }); if (f.buf.length > 10) f.buf.shift(); };
-    const press = (f: F, btn: "LP" | "HP" | "LK" | "HK", crouching = false) => {
-      push(f, btn);
-      if(phase!=="fight" || f.frozen>0 || f.act==="hit")return;
+    const executePress = (f: F, btn: AttackButton, crouching: boolean) => {
+      if(phase!=="fight" || f.frozen>0 || (busy(f) && !canCancelAttack(f.act,f.t,f.connected)))return false;
+      if(crouching && btn==="HP") return doSpecial(f,{name:"RISING UPPERCUT",input:[],type:"uppercut",dmg:10,color:f.d.color,desc:"Launcher"});
       const matching = combosFor(f.d).find(c=>matches(f,c.input));
-      if(matching && f.spCd===0){
-        doSpecial(f,{name:matching.name,input:matching.input,type:matching.type,dmg:matching.damage,color:matching.color,desc:"Combo finisher"});f.buf=[];return;
+      if(matching && f.connected && f.spCd===0){
+        if(doSpecial(f,{name:matching.name,input:matching.input,type:matching.type,dmg:matching.damage,color:matching.color,desc:"Combo finisher"})){f.buf=[];return true;}
       }
-      if(busy(f) && !canCancelAttack(f.act,f.t,f.hit))return;
-      if(crouching && btn==="HP") {if(canUppercut(f.y>=GROUND,f.spCd,f.act==="special"))doSpecial(f,{name:"RISING UPPERCUT",input:[],type:"uppercut",dmg:10,color:f.d.color,desc:"Launcher"});return;}
-      for(const sp of f.d.specials){const seq=sp.input.map(k=>k==="P"?"HP":k==="K"?"HK":k);if(matches(f,seq)&&f.spCd===0){doSpecial(f,sp);f.buf=[];return;}}
+      for(const sp of f.d.specials){const seq=sp.input.map(k=>k==="P"?"HP":k==="K"?"HK":k);if(matches(f,seq)&&f.spCd===0&&doSpecial(f,sp)){f.buf=[];return true;}}
       attack(f,btn.endsWith("P")?"punch":"kick",btn);
+      return true;
+    };
+    const press = (f: F, btn: AttackButton, crouching = false) => {
+      push(f, btn);
+      f.pending = null;
+      if (!executePress(f, btn, crouching) && phase === 'fight') f.pending = { btn, crouching, frame };
     };
 
     const updAttack = (f: F) => {
@@ -176,7 +190,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       const reach = (f.act === "punch" ? 140 : 160) * s, dx = (o.x - f.x) * f.face;
       if (dx > 0 && dx < reach && Math.abs(o.y - f.y) < 120) {
         f.hit = true;
-        applyHit(f, o, f.level === "LP" ? 4 : f.level === "LK" ? 5 : f.act === "punch" ? 6 : 8, f.act === "punch" ? 7 : 12, { heavy: f.act === "kick", kick: f.act === "kick" });
+        applyHit(f, o, f.level === "LP" ? 4 : f.level === "LK" ? 5 : f.act === "punch" ? 6 : 8, f.act === "punch" ? 7 : 12, { heavy: f.level.startsWith('H'), kick: f.act === "kick" });
       }
     };
     const updSpecial = (f: F) => {
@@ -187,7 +201,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
         if (f.t > 6 && !f.hit) f.vx = f.face * 15;
         if (!f.hit && dx < 115 && dy < 110) { f.hit = true; applyHit(f, o, sp.dmg, 16, { heavy: true }); f.vx = 0; }
       }
-      if (sp.type === "uppercut" && !f.hit && dx < 125 && dy < 140) { f.hit = true; applyHit(f, o, sp.dmg, 6, { launch: true, heavy: true }); }
+      if (sp.type === "uppercut" && f.t <= 26 && f.t >= 18 && !f.hit && (o.x-f.x)*f.face > 0 && dx < 125 && dy < 140) { f.hit = true; applyHit(f, o, sp.dmg, 6, { launch: true, heavy: true }); }
       if (sp.type === "teleport" && !f.hit && f.t <= 14 && dx < 135) { f.hit = true; applyHit(f, o, sp.dmg, 14, { heavy: true }); }
       if (sp.type === "slam" && !f.hit && f.t < 26 && f.y >= GROUND) {
         f.hit = true; shake = 14; sfx.kick();
@@ -253,14 +267,14 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       if(a === "crouch"){ sx=1.02; }
       if(f.level.startsWith("L") && (a==="punch" || a==="kick")){sy=.78;rot=.1;}
       if (a === "block") { ox = -4; }
-      if (a === "hit") { const hk=Math.min(1,ft/12); const e=hk*hk*(3-2*hk); rot = -0.09*e; ox = -14*e; oy = -3*e; sx = 1-0.04*e; }
+      if (a === "hit") { const hk=Math.min(1,ft/10); const e=hk*hk*(3-2*hk); rot = -(air ? 0.18 : 0.09)*e; ox = -14*e; oy = -3*e; sx = 1-0.04*e; }
       if (a === 'dizzy') { rot = Math.sin(visualFrame*.09)*.065; ox = Math.sin(visualFrame*.09)*8; oy = Math.cos(visualFrame*.18)*2; }
       if (victim) { rot = victim.rotation; ox = victim.offsetX; oy = victim.offsetY; }
       if (a === "win") { sy = 1.04 + Math.sin(visualFrame * 0.08) * 0.008; }
       if (f.land > 0 && !air) { const lk = f.land / 8; sy *= 1 - 0.07 * lk; sx *= 1 + 0.05 * lk; }
       if ((a === "walk" || a === "idle") && !air) rot += Math.max(-0.05, Math.min(0.05, f.vx * f.face * 0.008));
       if (air && a !== "ko") { rot += f.vy < 0 ? -0.08 : 0.06; sy *= 0.96; }
-      if (a === "special" && sp?.type === "uppercut") rot = -0.35;
+      if (a === "special" && sp?.type === "uppercut") rot = -0.08;
       if (a === "special" && sp?.type === "dash") rot = 0.18;
       ctx.translate(x, y); ctx.scale(f.face, 1);
       if (a === "ko" && !victim) { ctx.translate(-20, -8); ctx.rotate(-Math.PI / 2); ctx.translate(-h * 0.5 + 10, h * 0.25); }
@@ -269,7 +283,7 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       const filters: string[] = [];
       const finish = skinFilter(f.d);
       if(finish)filters.push(finish);
-      if (a === "hit" && f.t > 13) filters.push("brightness(2.6)");
+      if (a === "hit" && f.t > 18) filters.push("brightness(1.6)");
       else if (a === "hit") filters.push("sepia(.6) saturate(2.5) hue-rotate(-30deg)");
       if (f.frozen > 0) filters.push("saturate(.3) brightness(1.3) hue-rotate(160deg)");
       if (a === "special" && sp) filters.push(`drop-shadow(0 0 14px ${sp.color})`);
@@ -364,6 +378,11 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
         if (edge("u")) press(f, "LP", !!K.s);
         if (edge("i")) press(f, "LK", !!K.s);
         if (spi !== undefined) { const sp = f.d.specials[spi]; if (sp && !busy(f) && f.spCd === 0) doSpecial(f, sp);  }
+        const pending = f.pending;
+        if (pending) {
+          if (!bufferedAttackReady(frame - pending.frame)) f.pending = null;
+          else if (executePress(f, pending.btn, pending.crouching)) f.pending = null;
+        }
         if (!busy(f)) {
           const blk = !!K.l && f.y >= GROUND;
           f.act = blk ? "block" : K.s && f.y>=GROUND ? "crouch" : "idle";
@@ -435,6 +454,8 @@ export function Arena({ p1: p1Def, p2: p2Def, arena, difficulty, stage, onEnd, o
       control(p1, K as Record<string, unknown>, taps, prev, K.sp); delete K.sp;
       if (net) { control(p2, remote.k, remote.taps, rprev, remote.sp); remote.taps = {}; remote.sp = undefined; } else runAI();
       for (const f of [p1, p2]) {
+        if (!chainContinues(other(f).act, other(f).frozen)) f.combo = 0;
+        if (f.escape > 0) f.escape--;
         updAttack(f); updSpecial(f);
         const airborne = f.y < GROUND;
         f.vy += airborne ? (Math.abs(f.vy) < 3 ? GRAV * 0.6 : f.vy > 0 ? GRAV * 1.25 : GRAV) : 0; f.y += f.vy;

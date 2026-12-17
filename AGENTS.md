@@ -25,4 +25,4 @@
 - Live online play (ONLINE CUP matchmaking, private rooms) uses realtime broadcast channels in src/game/netplay.ts; the host runs the 60 Hz simulation and streams snapshots, the guest sends inputs, so both screens show one authoritative fight.
 - Fatality gore (effects, body pieces, screen blood) lives in src/game/finisher-effects.ts with deterministic randomness so host and guest draw the same scene.
 - Scene music uses only public-domain tracks recorded in src/assets/music/CREDITS.md; sound effects stay synthesized.
-- Uppercut, launch and cancel rules live in src/game/fight-physics.ts as frame-based pure functions with tests.
+- Uppercut, buffering, hit-confirm cancel, chain scaling and escape rules live in src/game/fight-physics.ts as frame-based pure functions with tests, so every input path uses the same combat balance.

@@ -20,7 +20,7 @@ export const SCENE_TRACKS: Record<MusicScene, { url: string; volume: number }> =
 let current: { scene: MusicScene; audio: HTMLAudioElement } | null = null;
 const fade = (a: HTMLAudioElement, to: number, ms: number, done?: () => void) => {
   const from = a.volume, start = performance.now();
-  const step = (now: number) => { const k = Math.min(1, (now - start) / ms); a.volume = from + (to - from) * k; if (k < 1) requestAnimationFrame(step); else done?.(); };
+  const step = (now: number) => { const k = Math.max(0, Math.min(1, (now - start) / ms)); a.volume = Math.max(0, Math.min(1, from + (to - from) * k)); if (k < 1) requestAnimationFrame(step); else done?.(); };
   requestAnimationFrame(step);
 };
 export function sceneMusic(scene: MusicScene) {

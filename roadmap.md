@@ -1,4 +1,6 @@
 # Kortal Mombat upgrade
+- [x] Tighten buffered inputs and hit-confirm cancels; ground all uppercuts and balance reactions, damage and escape windows.
+- [x] Verify combat rules: all 38 tests pass; training chains and quick-fight damage verified, grounded uppercuts and phone controls checked without runtime errors.
 - [x] Replace thin fatality effects with painted effects, dismemberment, blood spray and screen splashes; verified a live fatality.
 - [x] Replace synthesized music with CC0 orchestral scene soundtracks and crossfades.
 - [x] Keep crouched uppercuts grounded, stop air juggles, add hit-confirm cancels and scaled hitstop; tests pass.
